@@ -6,8 +6,8 @@ import Foundation
  *
  * Responsibilities:
  * - router profile management;
- * - connecting and loading clients/policies;
- * - client policy changes;
+ * - connecting and loading clients/policies/schedules;
+ * - client policy and schedule changes;
  * - app settings persistence;
  * - network overview summaries;
  * - diagnostics and configuration import/export.
@@ -117,6 +117,7 @@ final class MainViewModel: ObservableObject {
     }
     @Published private(set) var clients: [RouterClient] = []
     @Published private(set) var policies: [RouterPolicy] = []
+    @Published private(set) var schedules: [RouterSchedule] = []
     @Published private(set) var isBusy = false
     @Published private(set) var isConnected = false
     @Published private(set) var connectedAddress: String?
@@ -384,7 +385,7 @@ final class MainViewModel: ObservableObject {
     }
 
     /**
-     * Connects to the selected router and loads current clients and policies.
+     * Connects to the selected router and loads current clients, policies, and schedules.
      */
     func connectSelectedProfile() async {
         guard let profile = selectedProfile else {
@@ -411,6 +412,7 @@ final class MainViewModel: ObservableObject {
             localMACAddresses = localMACAddressProvider.loadMACAddresses()
             try await client.authenticate()
             let fetchedPolicies = try await client.fetchPolicies()
+            let fetchedSchedules = try await client.fetchSchedules()
             let fetchedClients = try await client.fetchClients()
             let refreshedAt = Date()
 
@@ -419,6 +421,7 @@ final class MainViewModel: ObservableObject {
             isConnected = true
             connectedAddress = client.connectionAddress
             policies = fetchedPolicies
+            schedules = fetchedSchedules
             setClients(fetchedClients)
             lastRefreshDate = refreshedAt
             setStatus(.connected(address: client.connectionAddress))
@@ -431,7 +434,7 @@ final class MainViewModel: ObservableObject {
     }
 
     /**
-     * Refreshes the client and policy snapshot for the active router connection.
+     * Refreshes the client, policy, and schedule snapshot for the active router connection.
      */
     func refreshClients() async {
         guard let apiClient else {
@@ -445,6 +448,7 @@ final class MainViewModel: ObservableObject {
         do {
             localMACAddresses = localMACAddressProvider.loadMACAddresses()
             policies = try await apiClient.fetchPolicies()
+            schedules = try await apiClient.fetchSchedules()
             setClients(try await apiClient.fetchClients())
             let refreshedAt = Date()
             lastRefreshDate = refreshedAt
@@ -482,6 +486,32 @@ final class MainViewModel: ObservableObject {
     }
 
     /**
+     * Applies an internet access schedule to a router client.
+     * - Parameters:
+     *   - scheduleID: Schedule identifier, or `nil` for permanent access.
+     *   - client: Target router client.
+     */
+    func applySchedule(_ scheduleID: String?, to client: RouterClient) async {
+        guard let apiClient else {
+            present(errorMessage: localization.text("error.connectFirst"))
+            return
+        }
+
+        isBusy = true
+        defer { isBusy = false }
+
+        do {
+            try await apiClient.applySchedule(mac: client.mac, schedule: scheduleID)
+            if let index = clients.firstIndex(where: { $0.id == client.id }) {
+                clients[index].schedule = scheduleID
+            }
+            setStatus(.clientProfileUpdated(name: client.name))
+        } catch {
+            present(error: error)
+        }
+    }
+
+    /**
      * Blocks internet access for a router client.
      * - Parameter client: Target router client.
      */
@@ -499,6 +529,7 @@ final class MainViewModel: ObservableObject {
             if let index = clients.firstIndex(where: { $0.id == client.id }) {
                 clients[index].access = "deny"
                 clients[index].policy = nil
+                clients[index].schedule = nil
             }
             setStatus(.clientBlocked(name: client.name))
         } catch {
@@ -643,6 +674,21 @@ final class MainViewModel: ObservableObject {
             return mapped.displayName
         }
         return policyID
+    }
+
+    /**
+     * User-facing internet access schedule label for a client.
+     * - Parameter client: Router client.
+     * - Returns: Current schedule label or permanent access description.
+     */
+    func displayScheduleName(for client: RouterClient) -> String {
+        guard let scheduleID = client.schedule else {
+            return localization.text("schedule.always")
+        }
+        if let mapped = schedules.first(where: { $0.id == scheduleID }) {
+            return mapped.displayName
+        }
+        return scheduleID
     }
 
     /**
@@ -858,6 +904,7 @@ final class MainViewModel: ObservableObject {
         lastRefreshDate = nil
         clients = []
         policies = []
+        schedules = []
         selectedClientID = nil
         setStatus(status)
     }
