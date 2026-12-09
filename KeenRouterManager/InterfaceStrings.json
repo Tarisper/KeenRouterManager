@@ -95,7 +95,7 @@
     "alert.unknown": "Неизвестная ошибка",
 
     "toggle.my": "Мои",
-    "toggle.my.help": "Показывать только клиентов с MAC-адресами локальных сетевых интерфейсов этого Mac.",
+    "toggle.my.help": "Показывать клиентов с MAC-адресами локальных интерфейсов или IP-адресами активных интерфейсов этого Mac.",
     "toggle.favorites": "Избранные",
     "toggle.favorites.help": "Показывать только клиентов, добавленных в избранное.",
 
@@ -428,7 +428,7 @@
     "alert.unknown": "Unknown error",
 
     "toggle.my": "Mine",
-    "toggle.my.help": "Show only clients whose MAC addresses match local network interfaces of this Mac.",
+    "toggle.my.help": "Show clients whose MAC matches local interfaces or whose IP matches this Mac's active interfaces.",
     "toggle.favorites": "Favorites",
     "toggle.favorites.help": "Show only clients added to favorites.",
 

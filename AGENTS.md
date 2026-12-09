@@ -26,7 +26,7 @@ There is no test suite; verify changes with a successful build and manual runs o
 - **No arbitrary SSH execution** — only the fixed `XkeenCommand` set and file operations with name validation. Xray config replacement accepts only `01_log.json` … `06_policy.json`.
 - **Storage:** `~/Library/Application Support/KeenRouterManager/` — `routers.json` (profiles, no passwords) and `settings.json` (UI settings). Passwords live in the macOS Keychain (`KeychainCredentialsStore`), with one-time migration from legacy `credentials.json`. Legacy `KeenMngr` directory is migrated by `AppStorageLocation`.
 - **Localization:** runtime JSON — `InterfaceStrings.json` with `ru`/`en` sections, loaded by `LocalizationManager`. No `.strings` files.
-- **Client identity:** `RouterClient.id` is the lowercased MAC; clients are merged from two hotspot endpoints by MAC.
+- **Client identity:** `RouterClient.id` is the lowercased MAC; clients are merged from two hotspot endpoints by MAC. `My Devices` also matches active clients by local IPv4 because recent macOS versions can redact current MAC addresses from unsigned apps.
 
 ## Router SSH Operations
 
