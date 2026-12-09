@@ -933,6 +933,38 @@ private struct ClientPolicyMenu: View {
     }
 }
 
+private struct ClientScheduleMenu: View {
+    @EnvironmentObject private var localization: LocalizationManager
+    @EnvironmentObject private var viewModel: MainViewModel
+
+    let client: RouterClient
+
+    var body: some View {
+        Menu {
+            Button(localization.text("schedule.always")) {
+                Task {
+                    await viewModel.applySchedule(nil, to: client)
+                }
+            }
+
+            if !viewModel.schedules.isEmpty {
+                Divider()
+            }
+
+            ForEach(viewModel.schedules) { schedule in
+                Button(schedule.displayName) {
+                    Task {
+                        await viewModel.applySchedule(schedule.id, to: client)
+                    }
+                }
+            }
+        } label: {
+            Text(viewModel.displayScheduleName(for: client))
+                .lineLimit(1)
+        }
+    }
+}
+
 private struct FavoriteButton: View {
     @EnvironmentObject private var localization: LocalizationManager
     @EnvironmentObject private var viewModel: MainViewModel
@@ -1050,6 +1082,10 @@ private struct ClientInspectorView: View {
                     Section(localization.text("inspector.access")) {
                         LabeledContent(localization.text("inspector.policy")) {
                             Text(viewModel.displayPolicyName(for: client))
+                        }
+
+                        LabeledContent(localization.text("inspector.schedule")) {
+                            ClientScheduleMenu(client: client)
                         }
 
                         HStack {

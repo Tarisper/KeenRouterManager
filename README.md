@@ -43,7 +43,8 @@
 - Displays router clients in a native macOS table with a details sheet.
 - Client sorting: online devices first, then by name.
 - Favorite clients: mark devices with a star and show only favorites from the filter menu.
-- Assigns access policies to clients.
+- Assigns access policies and internet access schedules to clients.
+- Preserves the selected access schedule when changing a client's policy.
 - One-click internet blocking for a selected client.
 - `My Devices` filter: shows only clients whose MAC addresses match local MAC addresses on this Mac.
 - Network overview sheet with connection summary, client counters, and segment/policy breakdowns.

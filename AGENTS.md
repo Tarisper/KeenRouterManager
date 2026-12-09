@@ -21,7 +21,7 @@ There is no test suite; verify changes with a successful build and manual runs o
 
 - **Single SwiftUI target** — `KeenRouterManager.xcodeproj`, macOS 15.5+. No server component, no background services.
 - **`MainViewModel`** is the central business model; views never talk to the network or SSH directly.
-- **Router API:** `KeeneticAPIClient.swift` — URLSession + Keenetic JSON API (`auth`, `rci/show/ip/hotspot/host`, `rci/show/rc/ip/hotspot/host`, `rci/show/rc/ip/policy`, `rci/ip/hotspot/host`, `rci/ip/hotspot/wake`) with scheme/port fallback (some firmware rejects HTTPS over IP due to TLS/SNI).
+- **Router API:** `KeeneticAPIClient.swift` — URLSession + Keenetic JSON API (`auth`, `rci/show/ip/hotspot/host`, `rci/show/rc/ip/hotspot/host`, `rci/show/rc/ip/policy`, `rci/show/rc/schedule`, `rci/ip/hotspot/host`, `rci/ip/hotspot/wake`) with scheme/port fallback (some firmware rejects HTTPS over IP due to TLS/SNI). Policy changes omit `schedule` so the current access schedule is preserved.
 - **Xkeen:** `XkeenSSHClient.swift` runs `/usr/bin/ssh` via `Process` with a temporary `ssh-askpass` helper; Entware paths (`/opt/bin/sh`, `PATH=/opt/bin:/opt/sbin:...`); default SSH port `222`, xkeen path `/opt/sbin/xkeen`.
 - **No arbitrary SSH execution** — only the fixed `XkeenCommand` set and file operations with name validation. Xray config replacement accepts only `01_log.json` … `06_policy.json`.
 - **Storage:** `~/Library/Application Support/KeenRouterManager/` — `routers.json` (profiles, no passwords) and `settings.json` (UI settings). Passwords live in the macOS Keychain (`KeychainCredentialsStore`), with one-time migration from legacy `credentials.json`. Legacy `KeenMngr` directory is migrated by `AppStorageLocation`.

@@ -36,8 +36,8 @@ enum RouterAPIError: LocalizedError {
  * Handles:
  * - router address normalization with scheme/port fallback;
  * - authentication via `/auth`;
- * - policy and client loading;
- * - policy application and client blocking.
+ * - policy, schedule, and client loading;
+ * - policy and schedule application and client blocking.
  */
 final class KeeneticAPIClient {
     private let username: String
@@ -368,6 +368,53 @@ final class KeeneticAPIClient {
     }
 
     /**
+     * Loads available internet access schedules.
+     * - Returns: Sorted list of schedules.
+     * - Throws: `RouterAPIError` on API or transport failure.
+     */
+    func fetchSchedules() async throws -> [RouterSchedule] {
+        let (json, response) = try await requestJSON(path: "rci/show/rc/schedule")
+        guard response.statusCode == 200 else {
+            throw RouterAPIError.server(statusCode: response.statusCode, path: "rci/show/rc/schedule")
+        }
+
+        var rows: [[String: Any]] = []
+        if let directRows = json as? [[String: Any]] {
+            rows = directRows
+        } else if let object = json as? [String: Any] {
+            if let wrappedRows = object["schedule"] as? [[String: Any]] {
+                rows = wrappedRows
+            } else if let wrappedRows = object["schedules"] as? [[String: Any]] {
+                rows = wrappedRows
+            } else {
+                rows = object.compactMap { id, raw in
+                    guard var details = raw as? [String: Any] else { return nil }
+                    if details["name"] == nil {
+                        details["name"] = id
+                    }
+                    return details
+                }
+            }
+        }
+
+        let items = rows.compactMap { row -> RouterSchedule? in
+            let id = Self.stringValue(row["name"], fallback: "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !id.isEmpty else { return nil }
+            let description = Self.stringValue(row["description"], fallback: "").trimmingCharacters(in: .whitespacesAndNewlines)
+            return RouterSchedule(id: id, displayName: description.isEmpty ? id : description)
+        }
+
+        var seen = Set<String>()
+        let deduplicated = items.filter {
+            seen.insert($0.id).inserted
+        }
+
+        return deduplicated.sorted {
+            $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending
+        }
+    }
+
+    /**
      * Loads and merges clients from multiple Keenetic endpoints.
      * - Returns: Sorted clients (online first, then by name).
      * - Throws: `RouterAPIError` on API or transport failure.
@@ -392,6 +439,7 @@ final class KeeneticAPIClient {
                     ip: ip,
                     mac: mac,
                     policy: nil,
+                    schedule: Self.optionalScheduleID(row["schedule"]),
                     access: "deny",
                     isOnline: isOnline,
                     segmentTitle: details.segmentTitle,
@@ -425,6 +473,9 @@ final class KeeneticAPIClient {
                     trafficPriority: details.trafficPriority
                 )
                 current.policy = Self.optionalStringValue(row["policy"])
+                if row["schedule"] != nil {
+                    current.schedule = Self.optionalScheduleID(row["schedule"])
+                }
                 current.access = Self.stringValue(row["access"], fallback: "deny")
                 current.isOnline = current.isOnline || Self.inferOnline(from: row, fallbackIP: current.ip)
                 Self.merge(details: details, into: &current)
@@ -457,7 +508,25 @@ final class KeeneticAPIClient {
             "mac": mac,
             "policy": policy ?? false,
             "permit": true,
-            "schedule": false,
+        ]
+
+        let (_, response) = try await request(path: "rci/ip/hotspot/host", method: "POST", body: payload)
+        guard response.statusCode == 200 else {
+            throw RouterAPIError.server(statusCode: response.statusCode, path: "rci/ip/hotspot/host")
+        }
+    }
+
+    /**
+     * Applies an internet access schedule to a client by MAC address.
+     * - Parameters:
+     *   - mac: Client MAC address.
+     *   - schedule: Schedule identifier, or `nil` for permanent access.
+     * - Throws: `RouterAPIError` when the API response is not successful.
+     */
+    func applySchedule(mac: String, schedule: String?) async throws {
+        let payload: [String: Any] = [
+            "mac": mac,
+            "schedule": schedule ?? false,
         ]
 
         let (_, response) = try await request(path: "rci/ip/hotspot/host", method: "POST", body: payload)
@@ -1078,6 +1147,12 @@ final class KeeneticAPIClient {
             return number.stringValue
         }
         return nil
+    }
+
+    private static func optionalScheduleID(_ value: Any?) -> String? {
+        guard let id = value as? String else { return nil }
+        let trimmed = id.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
     }
 
     private static func clientIPAddress(_ value: Any?) -> String {

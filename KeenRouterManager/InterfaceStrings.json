@@ -147,6 +147,7 @@
     "inspector.priority": "Приоритет",
     "inspector.access": "Доступ",
     "inspector.policy": "Политика",
+    "inspector.schedule": "Расписание",
     "inspector.emptyTitle": "Нет выбранного клиента",
     "inspector.emptySubtitle": "Выберите устройство в таблице, чтобы увидеть его подробности и быстрые действия.",
 
@@ -165,6 +166,7 @@
 
     "policy.default": "Политика по умолчанию",
     "policy.blocked": "Без доступа в интернет",
+    "schedule.always": "Работает постоянно",
 
     "router.fallbackName": "Роутер",
     "router.connectedVia": "Подключено через: %@",
@@ -478,6 +480,7 @@
     "inspector.priority": "Priority",
     "inspector.access": "Access",
     "inspector.policy": "Policy",
+    "inspector.schedule": "Schedule",
     "inspector.emptyTitle": "No client selected",
     "inspector.emptySubtitle": "Select a device in the table to view details and quick actions.",
 
@@ -496,6 +499,7 @@
 
     "policy.default": "Default policy",
     "policy.blocked": "No internet access",
+    "schedule.always": "Always on",
 
     "router.fallbackName": "Router",
     "router.connectedVia": "Connected via: %@",

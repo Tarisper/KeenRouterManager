@@ -41,6 +41,7 @@ struct RouterClient: Identifiable, Hashable {
     var ip: String
     var mac: String
     var policy: String?
+    var schedule: String?
     var access: String
     var isOnline: Bool
     var segmentTitle: String?
@@ -56,6 +57,7 @@ struct RouterClient: Identifiable, Hashable {
      *   - ip: Device IPv4 address.
      *   - mac: Device MAC address.
      *   - policy: Access policy identifier.
+     *   - schedule: Internet access schedule identifier.
      *   - access: Access mode (for example `permit`/`deny`).
      *   - isOnline: Online status flag.
      *   - segmentTitle: Primary segment label.
@@ -69,6 +71,7 @@ struct RouterClient: Identifiable, Hashable {
         ip: String,
         mac: String,
         policy: String?,
+        schedule: String? = nil,
         access: String,
         isOnline: Bool = false,
         segmentTitle: String? = nil,
@@ -82,6 +85,7 @@ struct RouterClient: Identifiable, Hashable {
         self.ip = ip
         self.mac = mac.lowercased()
         self.policy = policy
+        self.schedule = schedule
         self.access = access
         self.isOnline = isOnline
         self.segmentTitle = segmentTitle
@@ -96,6 +100,14 @@ struct RouterClient: Identifiable, Hashable {
  * Access policy available for client assignment.
  */
 struct RouterPolicy: Identifiable, Hashable {
+    let id: String
+    let displayName: String
+}
+
+/**
+ * Internet access schedule available for client assignment.
+ */
+struct RouterSchedule: Identifiable, Hashable {
     let id: String
     let displayName: String
 }
