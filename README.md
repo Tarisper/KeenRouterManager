@@ -46,7 +46,7 @@
 - Assigns access policies and internet access schedules to clients.
 - Preserves the selected access schedule when changing a client's policy.
 - One-click internet blocking for a selected client.
-- `My Devices` filter: shows only clients whose MAC addresses match local MAC addresses on this Mac.
+- `My Devices` filter: matches clients by local MAC addresses or by IPv4 addresses of active local interfaces.
 - Network overview sheet with connection summary, client counters, and segment/policy breakdowns.
 - Router diagnostics helper for endpoint and authentication checks.
 - Configuration import/export in JSON format.

@@ -47,7 +47,7 @@ final class MainViewModel: ObservableObject {
         didSet {
             guard showOnlyMyDevices != oldValue else { return }
             if showOnlyMyDevices {
-                localMACAddresses = localMACAddressProvider.loadMACAddresses()
+                refreshLocalNetworkAddresses()
             }
             if !isRestoringSettings {
                 persistSettings()
@@ -136,6 +136,7 @@ final class MainViewModel: ObservableObject {
     private var apiClient: KeeneticAPIClient?
     private var connectedProfileID: UUID?
     @Published private var localMACAddresses: Set<String> = []
+    @Published private var localIPv4Addresses: Set<String> = []
     private var isRestoringSettings = false
     private var hasLoadedInitialData = false
     private var statusState: StatusState = .selectRouterAndConnect
@@ -192,7 +193,7 @@ final class MainViewModel: ObservableObject {
      */
     var filteredClients: [RouterClient] {
         guard showOnlyMyDevices else { return clients }
-        return clients.filter { localMACAddresses.contains($0.mac.lowercased()) }
+        return clients.filter { isMyDevice($0) }
     }
 
     /**
@@ -230,7 +231,7 @@ final class MainViewModel: ObservableObject {
      * Number of current router clients that match this Mac's local interfaces.
      */
     var myClientCount: Int {
-        clients.filter { localMACAddresses.contains($0.mac.lowercased()) }.count
+        clients.filter { isMyDevice($0) }.count
     }
 
     /**
@@ -262,7 +263,7 @@ final class MainViewModel: ObservableObject {
 
         do {
             profiles = try loadSortedProfiles()
-            localMACAddresses = localMACAddressProvider.loadMACAddresses()
+            refreshLocalNetworkAddresses()
             apply(settings: try settingsStore.load())
 
             if selectedProfileID == nil {
@@ -409,7 +410,7 @@ final class MainViewModel: ObservableObject {
                 allowsSelfSignedCertificates: allowsSelfSignedRouterCertificates
             )
 
-            localMACAddresses = localMACAddressProvider.loadMACAddresses()
+            refreshLocalNetworkAddresses()
             try await client.authenticate()
             let fetchedPolicies = try await client.fetchPolicies()
             let fetchedSchedules = try await client.fetchSchedules()
@@ -446,7 +447,7 @@ final class MainViewModel: ObservableObject {
         defer { isBusy = false }
 
         do {
-            localMACAddresses = localMACAddressProvider.loadMACAddresses()
+            refreshLocalNetworkAddresses()
             policies = try await apiClient.fetchPolicies()
             schedules = try await apiClient.fetchSchedules()
             setClients(try await apiClient.fetchClients())
@@ -805,7 +806,7 @@ final class MainViewModel: ObservableObject {
         profiles = mergeProfiles(existing: profiles, imported: archive.profiles)
         try profileStore.saveProfiles(profiles)
 
-        localMACAddresses = localMACAddressProvider.loadMACAddresses()
+        refreshLocalNetworkAddresses()
         let importedSettings = archive.appSettings
         try settingsStore.save(importedSettings)
         apply(settings: importedSettings)
@@ -907,6 +908,18 @@ final class MainViewModel: ObservableObject {
         schedules = []
         selectedClientID = nil
         setStatus(status)
+    }
+
+    private func refreshLocalNetworkAddresses() {
+        localMACAddresses = localMACAddressProvider.loadMACAddresses()
+        localIPv4Addresses = localMACAddressProvider.loadActiveIPv4Addresses()
+    }
+
+    private func isMyDevice(_ client: RouterClient) -> Bool {
+        if localMACAddresses.contains(client.mac.lowercased()) {
+            return true
+        }
+        return client.isOnline && localIPv4Addresses.contains(client.ip)
     }
 
     private func setClients(_ newClients: [RouterClient]) {
