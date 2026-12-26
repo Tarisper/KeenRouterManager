@@ -183,6 +183,7 @@ Xkeen SSH uses the same Keychain password as the selected router profile; no sep
 ## Notes and Limitations
 
 - Some routers/firmware versions do not accept HTTPS over IP (TLS/SNI limitation). Port fallback remains available, but HTTPS never silently downgrades to HTTP; enter `http://` explicitly for an HTTP-only router.
+- Login prefers `x-ndw4-interactive` (KeeneticOS 5.2, including builds that reject legacy `ndw2`) and keeps `x-ndw2-interactive` for older firmware.
 - macOS network diagnostics may print verbose log lines (`boringssl`, `nw_endpoint_flow_*`) during failed fallback attempts.
 - Xkeen management requires SSH access to the router and an installed Xkeen environment. The app assumes Entware-style paths such as `/opt/bin/sh` and `/opt/sbin/xkeen`.
 - Xray update selection depends on the text output produced by Xkeen. If Xkeen changes its prompt format, the version picker may need to be updated.

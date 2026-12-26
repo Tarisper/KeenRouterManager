@@ -923,8 +923,38 @@ final class KeeneticAPIClient {
             )
         }
 
-        guard let realm = initialResponse.value(forHTTPHeaderField: "X-NDM-Realm"),
-              let challenge = initialResponse.value(forHTTPHeaderField: "X-NDM-Challenge")
+        var ndw2Response = initialResponse
+        if let ndw4Endpoint = Self.ndw4Endpoint(from: initialResponse) {
+            do {
+                return try await authenticateNDW4(
+                    endpoint: ndw4Endpoint,
+                    baseAddress: baseAddress,
+                    session: session,
+                    initialCookie: cookieHeader
+                )
+            } catch NDW4AuthFailure.rejected(let statusCode, let detail) {
+                let detailSuffix = detail.map { Self.localization.text("detail.parenthesized", args: [$0]) } ?? ""
+                throw RouterAPIError.authenticationFailed(
+                    Self.localization.text(
+                        "error.auth.finalStatus",
+                        args: [baseAddress, statusCode, detailSuffix]
+                    )
+                )
+            } catch NDW4AuthFailure.protocolFailure {
+                // Fall back to x-ndw2-interactive when the router also offers it, with a fresh challenge.
+                let (_, retryResponse) = try await request(path: "auth", method: "GET", baseAddress: baseAddress, session: session)
+                if retryResponse.statusCode == 200 {
+                    return parseCookieHeader(from: retryResponse)
+                }
+                ndw2Response = retryResponse
+                if let updatedCookie = parseCookieHeader(from: retryResponse) {
+                    cookieHeader = updatedCookie
+                }
+            }
+        }
+
+        guard let realm = ndw2Response.value(forHTTPHeaderField: "X-NDM-Realm"),
+              let challenge = ndw2Response.value(forHTTPHeaderField: "X-NDM-Challenge")
         else {
             throw RouterAPIError.unsupportedAuthChallenge
         }
@@ -967,6 +997,232 @@ final class KeeneticAPIClient {
         }
 
         return cookieHeader
+    }
+
+    private enum NDW4AuthFailure: Error {
+        case protocolFailure
+        case rejected(statusCode: Int, detail: String?)
+    }
+
+    /**
+     * SCRAM-based x-ndw4-interactive handshake from KeeneticOS 5.2 (SHA3-512 + Argon2id).
+     * Some 5.2 builds advertise both schemes in `WWW-Authenticate` and reject `x-ndw2-interactive`.
+     */
+    private func authenticateNDW4(
+        endpoint: String,
+        baseAddress: String,
+        session: URLSession,
+        initialCookie: String?
+    ) async throws -> String? {
+        var cookieHeader = initialCookie
+        var nonceUUID = UUID().uuid
+        let clientNonce = Data(bytes: &nonceUUID, count: 16).base64EncodedString()
+
+        let (_, phase1Response) = try await request(
+            path: endpoint,
+            method: "POST",
+            body: ["login": username, "nonce": clientNonce],
+            extraHeaders: cookieHeader.map { ["Cookie": $0] } ?? [:],
+            baseAddress: baseAddress,
+            session: session
+        )
+        if let updatedCookie = parseCookieHeader(from: phase1Response) {
+            cookieHeader = updatedCookie
+        }
+
+        let challengeData = try parseNDW4Data(from: phase1Response)
+        guard phase1Response.statusCode == 401,
+              let saltString = challengeData["salt"] as? String,
+              let saltData = Data(base64Encoded: saltString),
+              saltData.count == 16,
+              let serverNonce = challengeData["nonce"] as? String,
+              serverNonce.hasPrefix(clientNonce),
+              let iterations = Self.ndw4IntValue(challengeData["iter"]), (1...64).contains(iterations),
+              let memcost = Self.ndw4IntValue(challengeData["memcost"]), (8...262144).contains(memcost)
+        else {
+            throw NDW4AuthFailure.protocolFailure
+        }
+
+        let saltedKey: Data
+        do {
+            saltedKey = try NDW4Crypto.argon2id(
+                password: Data(password.utf8),
+                salt: saltData,
+                iterations: iterations,
+                memoryKiB: memcost,
+                parallelism: 1,
+                tagLength: 64
+            )
+        } catch {
+            throw NDW4AuthFailure.protocolFailure
+        }
+
+        let clientKey = NDW4Crypto.hmacSHA3_512(key: saltedKey, message: Data("NDW4 Interactive Client Key".utf8))
+        let storedKey = NDW4Crypto.sha3_512(clientKey)
+        let serverKey = NDW4Crypto.hmacSHA3_512(key: saltedKey, message: Data("NDW4 Interactive Server Key".utf8))
+
+        let authMessage =
+            "login1=\(username),nonce1=\(clientNonce);" +
+            "iter2=\(iterations),memcost2=\(memcost),nonce2=\(serverNonce),salt2=\(saltString);" +
+            "login3=\(username),nonce3=\(serverNonce)"
+
+        let clientProof = Self.xorData(
+            clientKey,
+            NDW4Crypto.hmacSHA3_512(key: storedKey, message: Data(authMessage.utf8))
+        )
+
+        let (_, phase2Response) = try await request(
+            path: endpoint,
+            method: "POST",
+            body: ["login": username, "nonce": serverNonce, "proof": clientProof.base64EncodedString()],
+            extraHeaders: cookieHeader.map { ["Cookie": $0] } ?? [:],
+            baseAddress: baseAddress,
+            session: session
+        )
+        if let updatedCookie = parseCookieHeader(from: phase2Response) {
+            cookieHeader = updatedCookie
+        }
+
+        let verifyData = try parseNDW4Data(from: phase2Response)
+        guard phase2Response.statusCode == 401,
+              let signature = verifyData["signature"] as? String,
+              !signature.isEmpty,
+              let receivedSignature = Data(base64Encoded: signature)
+        else {
+            throw NDW4AuthFailure.protocolFailure
+        }
+
+        let expectedSignature = NDW4Crypto.hmacSHA3_512(key: serverKey, message: Data(authMessage.utf8))
+        guard Self.timingSafeEqual(expectedSignature, receivedSignature) else {
+            throw NDW4AuthFailure.rejected(
+                statusCode: 401,
+                detail: phase2Response.value(forHTTPHeaderField: "X-Detail")
+            )
+        }
+
+        let finalMessage = "\(authMessage);signature4=\(signature)"
+        let signatureProof = Self.xorData(
+            clientKey,
+            NDW4Crypto.hmacSHA3_512(key: storedKey, message: Data(finalMessage.utf8))
+        )
+
+        let (_, phase3Response) = try await request(
+            path: endpoint,
+            method: "POST",
+            body: [
+                "login": username,
+                "nonce": serverNonce,
+                "signature-proof": signatureProof.base64EncodedString(),
+            ],
+            extraHeaders: cookieHeader.map { ["Cookie": $0] } ?? [:],
+            baseAddress: baseAddress,
+            session: session
+        )
+        if let updatedCookie = parseCookieHeader(from: phase3Response) {
+            cookieHeader = updatedCookie
+        }
+
+        guard phase3Response.statusCode == 200 else {
+            throw NDW4AuthFailure.rejected(
+                statusCode: phase3Response.statusCode,
+                detail: phase3Response.value(forHTTPHeaderField: "X-Detail")
+            )
+        }
+
+        return cookieHeader
+    }
+
+    private func parseNDW4Data(from response: HTTPURLResponse) throws -> [String: Any] {
+        guard let raw = response.value(forHTTPHeaderField: "X-NDM-Data"),
+              let decoded = Data(base64Encoded: raw.trimmingCharacters(in: .whitespacesAndNewlines), options: .ignoreUnknownCharacters),
+              let parsed = try? JSONSerialization.jsonObject(with: decoded),
+              let object = parsed as? [String: Any]
+        else {
+            throw NDW4AuthFailure.protocolFailure
+        }
+
+        if let errorValue = object["error"] ?? object["e"], !(errorValue is NSNull) {
+            let detail = (errorValue as? String).flatMap { $0.isEmpty ? nil : $0 }
+                ?? (errorValue as? [String: Any]).flatMap { $0["message"] as? String }
+                ?? String(describing: errorValue)
+            throw NDW4AuthFailure.rejected(statusCode: response.statusCode, detail: detail)
+        }
+
+        return object
+    }
+
+    private static func ndw4Endpoint(from response: HTTPURLResponse) -> String? {
+        var values: [String] = []
+        for (key, value) in response.allHeaderFields {
+            guard let keyString = key as? String, keyString.lowercased() == "www-authenticate" else { continue }
+            if let string = value as? String {
+                values.append(string)
+            } else if let list = value as? [String] {
+                values.append(contentsOf: list)
+            }
+        }
+        if values.isEmpty, let fallback = response.value(forHTTPHeaderField: "WWW-Authenticate") {
+            values.append(fallback)
+        }
+
+        let combined = values.joined(separator: ", ")
+        guard let range = combined.range(of: "x-ndw4-interactive", options: .caseInsensitive) else {
+            return nil
+        }
+        let remainder = combined[range.lowerBound...]
+        let chunk = remainder.split(separator: ",", maxSplits: 1, omittingEmptySubsequences: true).first.map(String.init) ?? String(remainder)
+
+        if let endpointRange = chunk.range(of: #"endpoint\s*=\s*"([^"]*)""#, options: .regularExpression) {
+            let matched = String(chunk[endpointRange])
+            if let firstQuote = matched.firstIndex(of: "\""),
+               let lastQuote = matched.lastIndex(of: "\""),
+               firstQuote != lastQuote
+            {
+                let endpoint = String(matched[matched.index(after: firstQuote)..<lastQuote])
+                if isValidNDW4Endpoint(endpoint) {
+                    return endpoint
+                }
+            }
+        }
+        return "/auth"
+    }
+
+    private static func isValidNDW4Endpoint(_ endpoint: String) -> Bool {
+        guard endpoint.range(of: #"^\/(?!\/)[A-Za-z0-9._~\-\/]*$"#, options: .regularExpression) != nil else {
+            return false
+        }
+        return !endpoint.contains("..")
+    }
+
+    private static func ndw4IntValue(_ value: Any?) -> Int? {
+        if let number = value as? NSNumber {
+            return number.intValue
+        }
+        if let string = value as? String {
+            return Int(string)
+        }
+        return nil
+    }
+
+    private static func xorData(_ lhs: Data, _ rhs: Data) -> Data {
+        guard lhs.count == rhs.count else { return Data() }
+        var bytes = [UInt8](lhs)
+        let other = [UInt8](rhs)
+        for i in 0..<bytes.count {
+            bytes[i] ^= other[i]
+        }
+        return Data(bytes)
+    }
+
+    private static func timingSafeEqual(_ lhs: Data, _ rhs: Data) -> Bool {
+        guard lhs.count == rhs.count else { return false }
+        var difference: UInt8 = 0
+        let left = [UInt8](lhs)
+        let right = [UInt8](rhs)
+        for i in 0..<left.count {
+            difference |= left[i] ^ right[i]
+        }
+        return difference == 0
     }
 
     private static func makeSessionConfiguration() -> URLSessionConfiguration {
